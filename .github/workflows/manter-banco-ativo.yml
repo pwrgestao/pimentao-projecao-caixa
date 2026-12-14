@@ -1,0 +1,23 @@
+# Mantém o banco do Supabase ativo: o plano gratuito pausa o projeto após 7 dias sem acesso,
+# e enquanto ele religa o login dá erro. Este acesso leve roda a cada 3 dias.
+name: Manter banco ativo
+on:
+  schedule:
+    - cron: '17 12 */3 * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acessar o banco
+        env:
+          URL: https://doycdllcrixzvqzacfha.supabase.co
+          KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRveWNkbGxjcml4enZxemFjZmhhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIwNjIzOTcsImV4cCI6MjEwNzYzODM5N30.0vlnulKpFoi-uZN2-yxo2oJCZUlqwWf9UK_fNmQDMIs
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/docs?select=id&limit=1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+            echo "tentativa $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          exit 1
