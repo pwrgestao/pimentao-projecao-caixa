@@ -90,8 +90,18 @@ async function entrar(){
 document.getElementById('f').addEventListener('submit',async function(e){
   e.preventDefault();err.style.display='none';go.disabled=true;go.textContent='Entrando…';
   var user=document.getElementById('u').value.trim().toLowerCase(),pass=document.getElementById('p').value;
-  var r=await sb.auth.signInWithPassword({email:user+CFG.dominio,password:pass});
-  if(r.error){fail(/invalid/i.test(r.error.message)?'Usuário ou senha incorretos.':'Não foi possível entrar agora. Tente de novo.');document.getElementById('p').select();return;}
+  var r,tent=0,MAXT=12;
+  while(true){
+    try{r=await sb.auth.signInWithPassword({email:user+CFG.dominio,password:pass});}catch(x){r={error:{message:String(x&&x.message||x),status:0}};}
+    var st=r.error&&(r.error.status||0);
+    // servidor fora do ar ou religando (plano gratuito pausa por falta de uso): espera e tenta de novo
+    if(r.error&&!/invalid/i.test(r.error.message)&&(st===0||st>=500||/fetch|network|timeout/i.test(r.error.message))&&++tent<MAXT){
+      err.textContent='O banco de dados está sendo religado (fica pausado quando passa alguns dias sem uso). Tentando de novo em 10 segundos… ('+tent+'/'+(MAXT-1)+')';err.style.display='block';
+      await new Promise(function(ok){setTimeout(ok,10000);});continue;}
+    break;
+  }
+  if(r.error){fail(/invalid/i.test(r.error.message)?'Usuário ou senha incorretos.':'Não foi possível entrar agora. O banco de dados não respondeu; aguarde alguns minutos e tente de novo. Se continuar, avise a PWR Gestão.');document.getElementById('p').select();return;}
+  err.style.display='none';
   await semente(user,pass);
   if(!(await entrar()))fail('Este usuário não tem acesso a esta página.');
 });

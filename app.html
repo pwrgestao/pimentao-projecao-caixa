@@ -134,7 +134,7 @@ tr.atras td{background:var(--warn-soft)}
 .pill.ok{background:var(--surface2);color:var(--muted)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button[aria-pressed="true"]{background:var(--navy);color:var(--navy-fg);border-color:var(--navy)}
-.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px;align-items:start}
 .day{border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0;background:var(--surface)}
 .day .dh{background:var(--accent);color:var(--navy-fg);padding:8px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .day .dh b{font-size:14px}
@@ -841,9 +841,10 @@ function vTitulos(P){
    <td><button class="sm ghost danger" data-excl="${esc(K)}" title="${t.rec?'Excluir este pagamento recorrente só nesta data':t.man?'Excluir este lançamento manual da projeção':'Excluir este título da projeção'}" aria-label="Excluir ${esc(t.id)}">${ICON_LIXO}</button></td></tr>`;}).join('')}
   </tbody></table></div>`:'<div class="empty">Nenhum título neste filtro.</div>'}</section>`;
 }
-function editTable(listKey,cols,rows,addLabel){
+function editTable(listKey,cols,rows,addLabel,ordem){
+  const idx=ordem||rows.map((r,i)=>i);
   return `<div class="scroll"><table class="list edit"><thead><tr>${cols.map(c=>`<th class="${c.num?'':'txt'}" style="${c.w?'min-width:'+c.w+'px':''}">${c.t}</th>`).join('')}<th></th></tr></thead><tbody>
-  ${rows.map((r,i)=>`<tr>${cols.map(c=>`<td class="${c.num?'num':''}">${c.opts?`<select data-list="${listKey}" data-i="${i}" data-k="${c.k}">${['',...c.opts].map(o=>`<option ${String(r[c.k]??'')===String(o)?'selected':''}>${esc(o)}</option>`).join('')}</select>`:`<input data-list="${listKey}" data-i="${i}" data-k="${c.k}" type="${c.type||'text'}" value="${esc(c.num&&r[c.k]!==''&&r[c.k]!=null&&!isNaN(+r[c.k])?(+r[c.k]).toLocaleString('pt-BR',{minimumFractionDigits:c.k==='valor'||c.k==='novoValor'?2:0}):r[c.k]??'')}" ${c.num?'inputmode="decimal"':''}>`}</td>`).join('')}<td><button class="sm ghost danger" data-del="${listKey}" data-i="${i}" aria-label="Remover linha">✕</button></td></tr>`).join('')}
+  ${idx.map(i=>{const r=rows[i];return `<tr>${cols.map(c=>c.ro?`<td class="txt">${c.ro(r)}</td>`:`<td class="${c.num?'num':''}">${c.opts?`<select data-list="${listKey}" data-i="${i}" data-k="${c.k}">${['',...c.opts].map(o=>`<option value="${esc(o)}" ${String(r[c.k]??'')===String(o)?'selected':''}>${esc(c.lab&&o?c.lab(o):o)}</option>`).join('')}</select>`:`<input data-list="${listKey}" data-i="${i}" data-k="${c.k}" type="${c.type||'text'}" value="${esc(c.num&&r[c.k]!==''&&r[c.k]!=null&&!isNaN(+r[c.k])?(+r[c.k]).toLocaleString('pt-BR',{minimumFractionDigits:c.k==='valor'||c.k==='novoValor'?2:0}):r[c.k]??'')}" ${c.num?'inputmode="decimal"':''}>`}</td>`).join('')}<td><button class="sm ghost danger" data-del="${listKey}" data-i="${i}" aria-label="Remover linha">✕</button></td></tr>`;}).join('')}
   </tbody></table></div><div class="row"><button class="sm" data-addrow="${listKey}">+ ${addLabel}</button></div>`;
 }
 function vOrcado(){
@@ -859,10 +860,21 @@ function vOrcado(){
 }
 function planosLista(){return Object.keys(S.depara.map||{}).sort((a,b)=>a.localeCompare(b,'pt-BR'));}
 function vExcecoes(){
-  const ids=(S.recorrentes.itens||[]).map(x=>x.id).filter(Boolean);
-  return `<div class="grid2">
-  <section class="panel"><h2>Exceções do orçado recorrente</h2><p class="hint">Mude um recorrente só numa data: ID e data prevista; preencha a nova data para mover ou o novo valor para alterar (0 cancela).</p>
-  ${editTable('excecoes',[{k:'id',t:'ID',opts:ids,w:70},{k:'prev',t:'Data prevista',type:'date',w:135},{k:'novaData',t:'Nova data',type:'date',w:135},{k:'novoValor',t:'Novo valor',num:true,w:100},{k:'obs',t:'Observação',w:160}],S.excecoes.itens||[],'Adicionar exceção')}</section>
+  const R=S.recorrentes.itens||[], ids=R.map(x=>x.id).filter(Boolean), porId={};R.forEach(x=>{if(x.id)porId[x.id]=x;});
+  const lab=id=>{const r=porId[id];return r?`${id} — ${r.desc||'sem descrição'}`:id;};
+  const valRec=(r,d)=>{if(!r)return null;if(r.freq==='Semanal'&&+r.mensal>0&&d){let n=0;for(let x=mStart(d);ym(x)===ym(d);x=add(x,1))if(wd(x)===wd(d))n++;return Math.round(+r.mensal/n*100)/100;}return +r.valor||0;};
+  const trata=e=>{const r=porId[e.id];if(!e.id)return '<span class="muted">escolha o ID</span>';if(!r)return `<span class="neg">ID ${esc(e.id)} não existe mais no orçado recorrente</span>`;
+    return `<b>${esc(r.desc||'sem descrição')}</b><br><span class="muted" style="font-size:12px">${esc(r.grupo||'')} · ${esc(r.freq||'')}${r.ativo==='N'?' · inativo':''} · orçado ${brl(valRec(r,e.prev))}</span>`;};
+  const muda=e=>{const r=porId[e.id],L=[],temV=e.novoValor!==''&&e.novoValor!=null&&!isNaN(+e.novoValor);
+    if(!e.prev)return '<span class="muted">informe a data prevista</span>';
+    if(temV&&+e.novoValor===0)return `<span class="neg">Cancelado em ${DN[wd(e.prev)]} ${brY(e.prev)}</span>`;
+    if(e.novaData)L.push(`Movido de ${DN[wd(e.prev)]} ${brY(e.prev)} para ${DN[wd(e.novaData)]} ${brY(e.novaData)}`);
+    if(temV)L.push(`Valor de ${r?brl(valRec(r,e.prev)):'—'} para ${brl(+e.novoValor)}`);
+    return L.length?L.join('<br>'):'<span class="muted">sem alteração</span>';};
+  const it=S.excecoes.itens||[], ordem=it.map((e,i)=>i).sort((a,b)=>String(it[b].prev||'9').localeCompare(String(it[a].prev||'9'))||b-a);
+  return `<div class="wrap" style="gap:16px">
+  <section class="panel"><h2>Exceções do orçado recorrente</h2><p class="hint">Mude um recorrente só numa data: ID e data prevista; preencha a nova data para mover ou o novo valor para alterar (0 cancela). As colunas “Do que se trata” e “O que muda” são preenchidas sozinhas a partir do orçado recorrente. Mais recentes primeiro.</p>
+  ${editTable('excecoes',[{k:'id',t:'ID',opts:ids,lab,w:90},{k:'_t',t:'Do que se trata',ro:trata},{k:'prev',t:'Data prevista',type:'date',w:135},{k:'novaData',t:'Nova data',type:'date',w:135},{k:'novoValor',t:'Novo valor',num:true,w:100},{k:'_m',t:'O que muda',ro:muda},{k:'obs',t:'Observação',w:180}],it,'Adicionar exceção',ordem)}</section>
   <section class="panel"><h2>Lançamentos manuais</h2><p class="hint">Pagamentos avulsos que não estão no sistema nem no orçado recorrente.</p>
   ${editTable('manuais',[{k:'data',t:'Data',type:'date',w:135},{k:'desc',t:'Descrição / participante',w:200},{k:'valor',t:'Valor',num:true,w:100},{k:'forma',t:'Forma',w:90},{k:'plano',t:'Plano de conta',opts:planosLista(),w:200},{k:'grupo',t:'Grupo',opts:grupos(),w:170}],S.manuais.itens||[],'Adicionar lançamento')}</section></div>`;
 }
@@ -1160,7 +1172,8 @@ async function gerarImagem(el){
     const canvas=await html2canvas(el,{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false,windowWidth:Math.max(document.documentElement.clientWidth,el.scrollWidth+80),
       onclone:doc=>{doc.documentElement.setAttribute('data-theme','light');const c=doc.querySelector('[data-cap="'+id+'"]');if(!c)return;
         c.style.width='max-content';c.style.maxWidth='none';c.style.background='#ffffff';c.style.padding='14px';
-        c.querySelectorAll('.scroll').forEach(x=>{x.style.overflow='visible';});
+        c.style.height='auto';c.style.minHeight='0';c.style.alignSelf='start';c.style.display=c.classList.contains('day')?'inline-block':c.style.display;
+        c.querySelectorAll('.scroll').forEach(x=>{x.style.overflow='visible';x.style.height='auto';x.style.maxHeight='none';});
         c.querySelectorAll('th,td').forEach(x=>{x.style.position='static';});
         c.querySelectorAll('[data-noprint]').forEach(x=>x.remove());}});
     return await new Promise(r=>canvas.toBlob(r,'image/png'));
