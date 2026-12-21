@@ -15,7 +15,7 @@ jobs:
           KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRveWNkbGxjcml4enZxemFjZmhhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIwNjIzOTcsImV4cCI6MjEwNzYzODM5N30.0vlnulKpFoi-uZN2-yxo2oJCZUlqwWf9UK_fNmQDMIs
         run: |
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/rest/v1/docs?select=id&limit=1" -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/rest/v1/rpc/ping" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}')
             echo "tentativa $i: HTTP $code"
             [ "$code" = "200" ] && exit 0
             sleep 30
