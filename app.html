@@ -353,7 +353,16 @@ function setStatus(t){$('#status').textContent=t;}
 function showBanner(t){const b=$('#banner');b.textContent=t;b.hidden=!t;}
 
 // ---------------- dados derivados ----------------
-const feriadoSet=()=>new Set((S.feriados.itens||[]).map(f=>f.d).filter(Boolean));
+const feriadoSet=()=>new Set((S.feriados.itens||[]).filter(f=>f.tipo!=='Data especial').map(f=>f.d).filter(Boolean));
+// datas especiais (tabela Feriados e datas especiais): loja fechada = sem recebimento e sem pagamento no dia; recebimento fixo substitui a média do histórico
+const fechadoSet=()=>new Set((S.feriados.itens||[]).filter(f=>f.fech==='S').map(f=>f.d).filter(Boolean));
+const recFixo=iso=>{const f=(S.feriados.itens||[]).find(x=>x.d===iso&&x.rec!==''&&x.rec!=null&&!isNaN(+x.rec));return f?+f.rec:null;};
+// dia em que a loja abre: pula domingo e dias de loja fechada
+function diaAberto(iso){const fc=fechadoSet();if(!fc.size)return iso;let n=0;while((fc.has(iso)||wd(iso)===7)&&n++<14)iso=add(iso,1);return iso;}
+// mesmo participante e mesmo vencimento ficam juntos (um abaixo do outro); grupos maiores primeiro
+function agrupaPart(L,dk){const nm=x=>String(x.desc??x.part??'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+  const kk=x=>(dk?x[dk]||'':'')+'|'+nm(x)+'|'+(x.venc||x.prev||'');const tot={};L.forEach(x=>{const k=kk(x);tot[k]=(tot[k]||0)+(+x.valor||0);});
+  return L.sort((a,b)=>{const da=dk?a[dk]||'':'',db=dk?b[dk]||'':'';if(da!==db)return da<db?-1:1;const ka=kk(a),kb=kk(b);if(ka!==kb)return (tot[kb]-tot[ka])||(ka<kb?-1:1);return b.valor-a.valor;});}
 // regra da casa: domingo não tem pagamento (vai para segunda); boleto, cheque e débito de sábado também vão para segunda
 function diaPag(d,forma){if(!d)return d;const w=wd(d);if(w===7)return add(d,1);if(w===6&&new Set((S.geral.formasIsentas||[]).map(x=>String(x).toUpperCase().trim())).has(String(forma||'').toUpperCase().trim()))return add(d,2);return d;}
 function isBizDay(iso,fs){const w=wd(iso);return w<6&&!fs.has(iso);}
@@ -386,6 +395,7 @@ function titulos(){
     else if(aj&&aj.data){dataCons=aj.data;motivo='ajuste';}
     else if(isenta&&!isBizDay(venc,fs)){dataCons=nextBiz(venc,fs);motivo='dia útil';}
     else if(wd(venc)===7){dataCons=add(venc,1);motivo='domingo';}
+    if(!pago&&!(pagoSis&&pgDt)&&fechadoSet().has(dataCons)){dataCons=diaAberto(dataCons);motivo='loja fechada';}
     const fixo=!(aj&&aj.incluir)&&fornFixo(part);
     const considera=valor>0&&sit!=='Estornada'&&!excl&&!fixo&&!(pagoSis&&!pago&&!pgDt&&dataCons>todayIso()); // pago antecipado na planilha: sai da projeção futura
     const w=wd(dataCons);
@@ -419,7 +429,7 @@ function recOcorrencias(a,b,tits){
       data=diaPag(data,it.forma);
       if(ex){if(ex.novaData)data=diaPag(ex.novaData,it.forma); if(ex.novoValor!==''&&ex.novoValor!=null&&!isNaN(pnum(ex.novoValor)))valor=pnum(ex.novoValor); obs='exceção';}
       const pm=(S.ajustes.map||{})['REC:'+it.id+'|'+d], pago=!!(pm&&pm.pago&&pm.pago.data);
-      if(pago){data=pm.pago.data;if(+pm.pago.valor>0)valor=+pm.pago.valor;}
+      if(pago){data=pm.pago.data;if(+pm.pago.valor>0)valor=+pm.pago.valor;}else data=diaAberto(data);
       if(valor>0)out.push({origem:'Orçado recorrente',key:'REC:'+it.id+'|'+d,pago,valorOrig:base,valAlt:!!(ex&&ex.novoValor!==''&&ex.novoValor!=null&&pnum(ex.novoValor)!==base),data,desc:it.desc,valor,forma:it.forma||'',plano:it.plano||'',grupo:it.grupo||'Outros',recId:it.id,prev:d,obs});
     });
   });
@@ -430,7 +440,7 @@ function agenda(a,b,semCP){
   const out=[];
   if(!semCP)tits.forEach(t=>{if(t.considera&&t.agenda>=a&&t.agenda<=b)out.push({origem:'Contas a pagar',key:t.id,data:t.agenda,venc:t.venc,emi:t.emi,desc:t.part,valor:t.valor,forma:t.forma,plano:t.plano,grupo:t.grupo,mover:t.mover,atras:t.atras,ident:t.id,pago:t.pago||t.pagoSis});});
   recOcorrencias(add(a,-40),add(b,40),tits).forEach(o=>{if(o.data>=a&&o.data<=b)out.push(o);});
-  (S.manuais.itens||[]).forEach(m=>{const v=pnum(m.valor),pg=!!(m.pago&&m.pago.data),dm=pg?m.pago.data:diaPag(m.data,m.forma);if(m.data&&v>0&&!m.excluido&&!ignPl(m.plano)&&dm>=a&&dm<=b)out.push({origem:'Lançamento manual',key:'MAN:'+(m.desc||'')+'|'+m.data,pago:pg,data:dm,desc:m.desc||'(sem descrição)',valor:v,forma:(m.forma||'').toUpperCase(),plano:m.plano||'',grupo:m.grupo||'Outros'});});
+  (S.manuais.itens||[]).forEach(m=>{const v=pnum(m.valor),pg=!!(m.pago&&m.pago.data),dm=pg?m.pago.data:diaAberto(diaPag(m.data,m.forma));if(m.data&&v>0&&!m.excluido&&!ignPl(m.plano)&&dm>=a&&dm<=b)out.push({origem:'Lançamento manual',key:'MAN:'+(m.desc||'')+'|'+m.data,pago:pg,data:dm,desc:m.desc||'(sem descrição)',valor:v,forma:(m.forma||'').toUpperCase(),plano:m.plano||'',grupo:m.grupo||'Outros'});});
   return {itens:out,tits};
 }
 function recRange(){const ks=Object.keys(S.recebidos.dias||{}).sort();return ks.length?[ks[0],ks[ks.length-1]]:null;}
@@ -444,6 +454,7 @@ function recAmostra(iso){
   return {all,corte,ok:all.filter(x=>x[1]<=corte),fora:all.filter(x=>x[1]>corte)};
 }
 function projRec(iso){
+  if(fechadoSet().has(iso))return 0; const fx=recFixo(iso); if(fx!=null)return fx;
   const A=recAmostra(iso); if(!A) return 0;
   const n=Math.floor((day(iso)-1)/7)+1;
   let s1=0,c1=0,s2=0,c2=0;
@@ -523,7 +534,7 @@ function projecao(dias,saldoIni,opts){
     return {d,ini,recP,ajR,recT,g,ajP,pagT,cp:sum('Contas a pagar'),rec:sum('Orçado recorrente'),man:sum('Lançamento manual'),
       atras:it.filter(x=>x.atras).reduce((s,x)=>s+x.valor,0),mov:recT-pagT,fim:fimProj,
       moverN:it.filter(x=>x.mover).length,moverV:it.filter(x=>x.mover).reduce((s,x)=>s+x.valor,0),
-      recReal,pagReal,pagManG,pagManT,saldoReal:sr,iniProj,iniDeriv,fimReal:fr,fora:fr!=null?foraDoSaldo(d):null,itens:it.sort((x,y)=>y.valor-x.valor)};
+      recReal,pagReal,pagManG,pagManT,saldoReal:sr,iniProj,iniDeriv,fimReal:fr,fora:fr!=null?foraDoSaldo(d):null,itens:agrupaPart(it)};
   });
   return {cols,tits,itens};
 }
@@ -583,7 +594,7 @@ function projTable(P,opts){
     return `<tr ${g&&F[g]?'hidden':''}><td>${label}</td>${CM(c=>real?`<td class="zero"></td><td class="rl">${inp(c)}</td>`:`<td>${inp(c)}</td><td class="rl zero"></td>`)}<td>${real?'':fmt(C.reduce((s,c)=>s+(+val(c.d)||0),0))}</td><td class="rl"></td></tr>`;};
   const tg=(k,label)=>`<button class="tg" data-fold="${k}" aria-expanded="${!F[k]}" title="${F[k]?'Mostrar':'Ocultar'} detalhes">▾</button>${label}`;
   const sec=(label,k)=>`<tr class="sec"><td>${k?tg(k,label):label}</td>${CM(()=>'<td></td><td></td>')}<td></td><td></td></tr>`;
-  let h=`<div class="scroll"><table class="proj lado${S.geral.ocultaTotal?' semtotal':''}"><thead><tr><th rowspan="2">Classificação</th>${CM(c=>`<th colspan="2" class="${weekly?'click':''} ${UI.diaSel===c.d?'sel':''}" data-dia="${c.d}">${br(c.d)}<span class="wd">${DN[wd(c.d)]}${feriadoSet().has(c.d)?' · feriado':''}</span></th>`)}<th colspan="2">Total</th></tr>
+  let h=`<div class="scroll"><table class="proj lado${S.geral.ocultaTotal?' semtotal':''}"><thead><tr><th rowspan="2">Classificação</th>${CM(c=>`<th colspan="2" class="${weekly?'click':''} ${UI.diaSel===c.d?'sel':''}" data-dia="${c.d}">${br(c.d)}<span class="wd">${DN[wd(c.d)]}${fechadoSet().has(c.d)?' · loja fechada':feriadoSet().has(c.d)?' · feriado':''}</span></th>`)}<th colspan="2">Total</th></tr>
    <tr class="sub2">${CM(()=>'<th>Orçado</th><th class="rl">Realizado</th>')}<th>Orçado</th><th class="rl">Realizado</th></tr></thead><tbody>`;
   h+=`<tr class="key"><td>${tg('ini','Saldo inicial do dia')}</td>${CM(c=>tdO(c.ini)+tdR(c.saldoReal))}<td></td><td class="rl"></td></tr>`;
   h+=`<tr ${F.ini?'hidden':''}><td>Dinheiro em espécie no fim do dia anterior (informar)</td>${CM(c=>{const k=add(c.d,-1),v=(S.geral.dinheiro||{})[k];return `<td class="zero"></td><td class="rl"><input class="in cell" data-map="dinheiro" data-d="${k}" inputmode="decimal" value="${v!=null&&v!==''?(+v).toLocaleString('pt-BR',{minimumFractionDigits:2}):''}" aria-label="Dinheiro em espécie no fim de ${br(k)}"></td>`;})}<td></td><td class="rl"></td></tr>`;
@@ -806,7 +817,7 @@ function recCancelados(){
 }
 function vTitulos(P){
   const MT=manTitulos();
-  const T=P.tits.filter(t=>t.considera&&!t.baixado).concat(recDaSemana(P)).concat(MT.filter(t=>t.considera)).sort((a,b)=>a.agenda<b.agenda?-1:a.agenda>b.agenda?1:b.valor-a.valor);
+  const T=P.tits.filter(t=>t.considera&&!t.baixado).concat(recDaSemana(P)).concat(MT.filter(t=>t.considera));agrupaPart(T,'agenda');
   const wa=UI.semana,wb=add(UI.semana,6),TW=T.filter(t=>t.agenda>=wa&&t.agenda<=wb); // só o que se paga na semana escolhida (pela data ajustada)
   const f=UI.filtroTit==='semana'?'todos':UI.filtroTit;
   const EX=P.tits.filter(t=>t.excl||(t.fixo&&t.valor>0&&t.sit!=='Estornada'&&t.sit!=='Pago')).concat(recCancelados()).concat(MT.filter(t=>t.excl));
@@ -820,7 +831,7 @@ function vTitulos(P){
     const val=t=>OT.k==='pago'?(t.pago?0:1):OT.k==='valor'?t.valor:OT.k==='sit'?sit(t):OT.k==='dataCons'?t.dataCons:String(t[OT.k]??'');
     const sg=OT.d==='desc'?-1:1;
     L.sort((a,b)=>{const x=val(a),y=val(b);const c=typeof x==='number'?x-y:String(x).localeCompare(String(y),'pt-BR',{numeric:true,sensitivity:'base'});
-      return c?c*sg:(a.agenda<b.agenda?-1:a.agenda>b.agenda?1:b.valor-a.valor);});}
+      return c*sg;});} // empate mantém a ordem padrão (agrupada)
   const thOrd=(k,lbl,cls)=>{const on=OT&&OT.k===k;const d=on?OT.d:'';
     return `<th class="${cls||''}" aria-sort="${on?(d==='asc'?'ascending':'descending'):'none'}"><button class="ord" data-ordtit="${k}" ${on?'data-on':''} title="Ordenar por ${lbl.toLowerCase()}${on?(d==='asc'?' (decrescente)':' (voltar à ordem padrão)'):' (crescente)'}">${lbl}<span class="seta" aria-hidden="true">${on?(d==='asc'?'▲':'▼'):'▲▼'}</span></button></th>`;};
   const dtab=(w,lbl)=>{const X=w?L0.filter(t=>wd(t.agenda)===w):L0;return `<button class="sm daytab" aria-pressed="${dw===w}" data-diatit="${w}">${lbl}<small>${X.length} · ${fmt0(X.reduce((s,t)=>s+t.valor,0))}${w&&X.some(t=>t.mover)?' · '+X.filter(t=>t.mover).length+' a mover':''}</small></button>`;};
@@ -918,7 +929,7 @@ function vImportar(){
    <div class="scroll"><table class="proj"><thead><tr><th>Ocorrência</th>${[1,2,3,4,5,6,7].map(w=>`<th>${DN[w]}</th>`).join('')}</tr></thead><tbody>
    ${mat.map((r,i)=>`<tr><td>${i+1}ª</td>${r.map(x=>x?`<td>${fmt0(x.v)} <span class="muted">(${x.c})</span><span class="muted" style="display:block;font-size:11px">${br(x.d)}</span></td>`:'<td class="zero">·</td>').join('')}</tr>`).join('')}</tbody></table></div></section>
   <div class="grid2">
-   <section class="panel"><h3>Feriados</h3>${editTable('feriados',[{k:'d',t:'Data',type:'date',w:140},{k:'n',t:'Descrição',w:220}],S.feriados.itens||[],'Adicionar feriado')}</section>
+   <section class="panel"><h3>Feriados e datas especiais</h3><p class="hint">Feriado: boletos e recorrentes com regra de dia útil vão para o próximo dia útil. Data especial: não é feriado, serve só para fixar o recebimento. Loja fechada = S: o dia fica sem recebimento e os pagamentos dele passam para o próximo dia em que a loja abre. Recebimento fixo: substitui a média do histórico naquele dia.</p>${editTable('feriados',[{k:'d',t:'Data',type:'date',w:140},{k:'n',t:'Descrição',w:170},{k:'tipo',t:'Tipo',opts:['Feriado','Data especial'],w:110},{k:'fech',t:'Loja fechada',opts:['S','N'],w:70},{k:'rec',t:'Recebimento fixo',num:true,w:110}],S.feriados.itens||[],'Adicionar data')}</section>
    <section class="panel"><h3>De-para: plano de conta → grupo</h3><p class="hint">Planos de conta sem de-para caem em “Outros”.</p>
     ${editTable('depara',[{k:'plano',t:'Plano de conta (como vem do sistema)',w:240},{k:'grupo',t:'Grupo',opts:grupos(),w:200}],Object.entries(S.depara.map||{}).map(([plano,grupo])=>({plano,grupo})),'Adicionar plano de conta')}</section>
   </div></div>`;
@@ -1327,7 +1338,7 @@ function onChange(t){
     if(k==='depara'){const keys=Object.keys(S.depara.map);const old=keys[i];const grp=S.depara.map[old];
       if(f==='plano'){const nk=t.value.toUpperCase().trim();delete S.depara.map[old];if(nk)S.depara.map[nk]=grp;}else S.depara.map[old]=t.value;
       persist('cfg/depara',0);render();return;}
-    let v=t.value;if(['valor','novoValor','dmes','mensal'].includes(f)){v=v.trim()===''?'':pnum(v);if(v!==''&&isNaN(v))v='';}
+    let v=t.value;if(['valor','novoValor','dmes','mensal','rec'].includes(f)){v=v.trim()===''?'':pnum(v);if(v!==''&&isNaN(v))v='';}
     listOf(k)[i][f]=v;
     if(k==='manuais'&&f==='data')delete listOf(k)[i].dataOrig;
     if(k==='manuais'&&f==='plano'&&v){const g=(S.depara.map||{})[String(v).toUpperCase()];if(g)listOf(k)[i].grupo=g;}
